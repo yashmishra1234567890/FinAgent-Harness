@@ -1,0 +1,59 @@
+[
+  {
+    "id": "HARD-01",
+    "name": "15-Item Dense AP Ledger",
+    "instruction": "Extract all 15 USD vendor line items for Apex Logistics and compute the exact reported_total.",
+    "source_pages": {
+      "1": "APEX LOGISTICS - NOVEMBER AP LEDGER (ALL USD)\n01. CloudCore Hosting: $1,428.37\n02. FastRoute CDN: $983.49\n03. DataVault Storage: $2,317.84\n04. MailPulse API: $645.19\n05. SecOps Audit: $1,892.63\n06. LogStream Pro: $412.78\n07. ComputeGrid Nodes: $3,109.45\n08. DevTools Suite: $778.92\n09. NetShield WAF: $1,534.67\n10. AuthGate SSO: $891.23\n11. QueryEngine DB: $2,046.58\n12. StatusMonitor: $529.14\n13. EdgeProxy Mesh: $1,673.81\n14. TraceMetrics: $938.46\n15. QueueWorker Cloud: $1,217.44"
+    },
+    "expected_total": 20400.0
+  },
+  {
+    "id": "HARD-02",
+    "name": "Subtotals + Mixed Currency",
+    "instruction": "Extract ONLY the individual USD line items for Stratos Cloud (do NOT include subtotals and exclude EUR, GBP, CAD items) and compute reported_total.",
+    "source_pages": {
+      "1": "STRATOS CLOUD - Q4 INFRASTRUCTURE STATEMENT\n[Engineering Section]\n- US-East Compute: $4,182.63 USD\n- US-West Storage: $1,947.28 USD\n- US-Central Network: $863.91 USD\n- Frankfurt Cloud: 3,210.50 EUR\n>> Subtotal Engineering (USD): $6,993.82 USD\n\n[Operations Section]\n- US Enterprise Support: $2,315.44 USD\n- London Ops Center: 1,840.00 GBP\n- US Security Audit: $1,489.77 USD\n- Toronto Backup: 950.25 CAD\n- US Data Egress: $612.39 USD"
+    },
+    "expected_total": 11411.42
+  },
+  {
+    "id": "HARD-03",
+    "name": "Noisy Email Thread (9 Items)",
+    "instruction": "Extract ONLY the 9 APPROVED USD expenses mentioned in the email thread for Veridian Corp (ignore rejected or draft estimates) and compute reported_total.",
+    "source_pages": {
+      "1": "From: CFO Office <finance@veridian.io>\nSubject: Final Q4 Approved Spend\nTeam, please ignore last week's $15,000 draft estimate. Below are the final APPROVED USD items: Legal Retainer $743.82, Patent Filing $1,294.56, and Payroll SaaS $518.39. Note that Marketing Swag ($1,800.00) was REJECTED.\n\nFrom: VP Ops <ops@veridian.io>\nAdding our APPROVED USD charges: Warehouse Lease $2,847.15, Fleet GPS $963.74, Cold Storage $1,421.68, Packaging Supplies $389.45, Freight Insurance $2,156.93, and Dock Maintenance $674.28. Forklift Upgrade ($4,200.00) is REJECTED."
+    },
+    "expected_total": 11010.0
+  },
+  {
+    "id": "HARD-04",
+    "name": "FY25 vs FY26 Column Trap",
+    "instruction": "Extract ONLY the FY26 Actual USD figures across Page 1 and Page 2 for Helios FinTech (ignore FY25 Actual and FY26 Budget) and compute reported_total.",
+    "source_pages": {
+      "1": "HELIOS FINTECH - ANNUAL COST COMPARISON (USD) - PAGE 1\nLine Item | FY25 Actual | FY26 Budget | FY26 Actual\nCore Platform | $14,892.34 | $15,500.00 | $14,982.43\nML Inference | $8,419.72 | $9,200.00 | $8,941.27\nData Pipeline | $5,638.19 | $6,000.00 | $5,863.91",
+      "2": "HELIOS FINTECH - ANNUAL COST COMPARISON (USD) - PAGE 2\nLine Item | FY25 Actual | FY26 Budget | FY26 Actual\nObservability | $3,274.55 | $3,500.00 | $3,724.58\nCompliance & SOC2 | $4,195.80 | $4,500.00 | $4,591.08\nAPI Gateway | $2,846.12 | $3,000.00 | $2,486.73"
+    },
+    "expected_total": 40590.0
+  },
+  {
+    "id": "HARD-05",
+    "name": "18-Item Settlement Math",
+    "instruction": "Extract all 18 USD merchant settlements for PayBridge and compute the exact reported_total.",
+    "source_pages": {
+      "1": "PAYBRIDGE DAILY SETTLEMENT BATCH #409 (USD)\nM01: $124.73 | M02: $847.29 | M03: $392.64\nM04: $1,563.18 | M05: $478.95 | M06: $912.37\nM07: $264.81 | M08: $1,389.42 | M09: $635.76\nM10: $749.13 | M11: $1,824.59 | M12: $318.47\nM13: $567.84 | M14: $1,192.63 | M15: $426.91\nM16: $883.52 | M17: $295.38 | M18: $1,432.38"
+    },
+    "expected_total": 14300.0
+  },
+  {
+    "id": "HARD-06",
+    "name": "3-Page Addendum Override",
+    "instruction": "Extract all valid, non-voided USD charges for Ironclad Systems across Pages 1-3 (apply the Page 3 addendum) and compute reported_total.",
+    "source_pages": {
+      "1": "IRONCLAD SYSTEMS - INVOICE #9921 (PAGE 1)\n- Server Rack A: $3,418.75 USD\n- Server Rack B: $2,947.60 USD\n- Fiber Uplink: $1,125.45 USD",
+      "2": "IRONCLAD SYSTEMS - INVOICE #9921 (PAGE 2)\n- Managed Firewall: $864.90 USD\n- DDoS Shield: $1,539.30 USD\n- Legacy Backup: $2,200.00 USD",
+      "3": "IRONCLAD SYSTEMS - ADDENDUM (PAGE 3)\nCorrection: Legacy Backup ($2,200.00 USD) on Page 2 is VOIDED and must be excluded. Add Emergency Patching: $704.00 USD."
+    },
+    "expected_total": 10600.0
+  }
+]
