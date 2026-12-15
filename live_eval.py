@@ -28,9 +28,10 @@ def build_prompt(case: dict, feedback: str = "") -> str:
     return prompt
 
 
-def call_gemini(prompt: str, api_retries: int = 7) -> FinancialReportExtraction:
+def call_gemini(prompt: str, api_retries: int = 7) -> tuple[FinancialReportExtraction, float]:
     for i in range(api_retries):
         try:
+            t0 = time.perf_counter()
             response = client.models.generate_content(
                 model=MODEL,
                 contents=prompt,
@@ -40,10 +41,11 @@ def call_gemini(prompt: str, api_retries: int = 7) -> FinancialReportExtraction:
                     temperature=0.0,
                 ),
             )
-            return FinancialReportExtraction(**json.loads(response.text))
+            elapsed_ms = (time.perf_counter() - t0) * 1000
+            return FinancialReportExtraction(**json.loads(response.text)), elapsed_ms
         except errors.APIError as e:
             if e.code in (429, 503) and i < api_retries - 1:
-                wait = 2 ** (i + 1)
+                wait = min(5 * (i + 1), 25)
                 print(f"  [API {e.code} busy, retrying in {wait}s...]")
                 time.sleep(wait)
             else:
@@ -63,69 +65,98 @@ def is_ground_truth_correct(
     return total_ok and v_ok and g_ok
 
 
-def run_live_ab_eval(dataset_path: str, max_retries: int = 3):
+def run_live_ab_eval(dataset_path: str, runs_per_case: int = 3, max_retries: int = 3):
     cases = json.loads(Path(dataset_path).read_text(encoding="utf-8"))
     verifier = FinancialVerifier()
     grounder = CitationGrounder()
 
+    total_trials = len(cases) * runs_per_case
     raw_stats = {"correct": 0, "rejected": 0, "silent_fail": 0}
-    harness_stats = {"correct": 0, "rejected": 0, "silent_fail": 0}
+    harness_stats = {"correct": 0, "rejected": 0, "silent_fail": 0, "false_rejections": 0}
 
-    print(f"\nRunning Live A/B Eval on {MODEL} ({len(cases)} cases)...")
-    print("=" * 105)
-    print(f"{'CASE ID':<9} | {'SCENARIO':<28} | {'RAW LLM':<24} | {'LLM + HARNESS':<30}")
-    print("=" * 105)
+    raw_latencies = []
+    harness_latencies = []
+    extra_llm_calls = 0
+
+    print(f"\nRunning Live A/B Eval on '{MODEL}' ({len(cases)} cases x {runs_per_case} runs = {total_trials} trials)...")
+    print("=" * 112)
+    print(f"{'CASE ID':<9} | {'SCENARIO':<28} | {'RAW CORRECT':<14} | {'HARNESS CORRECT':<16} | {'EXTRA CALLS':<12}")
+    print("=" * 112)
 
     for case in cases:
         source_pages = {int(k): v for k, v in case["source_pages"].items()}
         expected = case["expected_total"]
 
-        # --- RUN 1: RAW LLM (Single pass, no harness) ---
-        raw_report = call_gemini(build_prompt(case))
-        if is_ground_truth_correct(raw_report, expected, source_pages, verifier, grounder):
-            raw_stats["correct"] += 1
-            raw_label = "CORRECT"
-        else:
-            raw_stats["silent_fail"] += 1
-            raw_label = f"SILENT FAIL ({raw_report.reported_total})"
+        case_raw_ok = 0
+        case_harness_ok = 0
+        case_extra_calls = 0
 
-        # --- RUN 2: LLM + HARNESS (Verifier + Grounding + Auto-Retry) ---
-        feedback = ""
-        accepted_report = None
-        attempts_used = 0
+        for _ in range(runs_per_case):
+            # --- RUN 1: RAW LLM ---
+            raw_report, raw_ms = call_gemini(build_prompt(case))
+            raw_latencies.append(raw_ms)
 
-        for attempt in range(1, max_retries + 1):
-            attempts_used = attempt
-            report = raw_report if attempt == 1 else call_gemini(build_prompt(case, feedback))
-            v_res = verifier.verify_report(report)
-            g_res = grounder.verify_grounding(report, source_pages)
-            errors_list = v_res.errors + g_res.errors
+            raw_is_ok = is_ground_truth_correct(raw_report, expected, source_pages, verifier, grounder)
+            if raw_is_ok:
+                raw_stats["correct"] += 1
+                case_raw_ok += 1
+            else:
+                raw_stats["silent_fail"] += 1
 
-            if not errors_list:
-                accepted_report = report
-                break
-            feedback = "\n".join(errors_list)
+            # --- RUN 2: LLM + HARNESS ---
+            feedback = ""
+            accepted_report = None
+            h_total_ms = raw_ms
 
-        if accepted_report is None:
-            harness_stats["rejected"] += 1
-            harness_label = f"SAFELY REJECTED ({attempts_used} tries)"
-        elif abs(accepted_report.reported_total - expected) <= 0.01:
-            harness_stats["correct"] += 1
-            harness_label = f"CORRECT ({attempts_used} try)" if attempts_used == 1 else f"FIXED & CORRECT ({attempts_used} tries)"
-        else:
-            harness_stats["silent_fail"] += 1
-            harness_label = f"SILENT FAIL ({accepted_report.reported_total})"
+            for attempt in range(1, max_retries + 1):
+                if attempt == 1:
+                    report = raw_report
+                else:
+                    extra_llm_calls += 1
+                    case_extra_calls += 1
+                    report, retry_ms = call_gemini(build_prompt(case, feedback))
+                    h_total_ms += retry_ms
 
-        print(f"{case['id']:<9} | {case['name']:<28} | {raw_label:<24} | {harness_label:<30}")
-        time.sleep(3)  # Rate-limit safety
+                t_check = time.perf_counter()
+                v_res = verifier.verify_report(report)
+                g_res = grounder.verify_grounding(report, source_pages)
+                h_total_ms += (time.perf_counter() - t_check) * 1000
 
-    n = len(cases)
-    print("=" * 105)
-    print(f"A/B SUMMARY ({MODEL}, n={n}, synthetic financial memos):")
-    print(f"  RAW LLM       -> Correct: {raw_stats['correct']}/{n} | Safely Rejected: {raw_stats['rejected']}/{n} | Silent Failures: {raw_stats['silent_fail']}/{n}")
-    print(f"  LLM + HARNESS -> Correct: {harness_stats['correct']}/{n} | Safely Rejected: {harness_stats['rejected']}/{n} | Silent Failures: {harness_stats['silent_fail']}/{n}")
-    print("=" * 105 + "\n")
+                errors_list = v_res.errors + g_res.errors
+                if not errors_list:
+                    accepted_report = report
+                    break
+                feedback = "\n".join(errors_list)
+
+            harness_latencies.append(h_total_ms)
+
+            if accepted_report is None:
+                harness_stats["rejected"] += 1
+                if raw_is_ok:
+                    harness_stats["false_rejections"] += 1
+            elif abs(accepted_report.reported_total - expected) <= 0.01:
+                harness_stats["correct"] += 1
+                case_harness_ok += 1
+            else:
+                harness_stats["silent_fail"] += 1
+
+            time.sleep(2)  # Rate-limit safety
+
+        print(
+            f"{case['id']:<9} | {case['name']:<28} | "
+            f"{case_raw_ok}/{runs_per_case:<12} | {case_harness_ok}/{runs_per_case:<14} | {case_extra_calls:<12}"
+        )
+
+    avg_raw_ms = sum(raw_latencies) / len(raw_latencies)
+    avg_harness_ms = sum(harness_latencies) / len(harness_latencies)
+
+    print("=" * 112)
+    print(f"A/B SUMMARY (Model: {MODEL}, {len(cases)} cases x {runs_per_case} runs = {total_trials} trials):")
+    print(f"  RAW LLM       -> Correct: {raw_stats['correct']}/{total_trials} | Safely Rejected: 0/{total_trials} | Silent Failures: {raw_stats['silent_fail']}/{total_trials}")
+    print(f"  LLM + HARNESS -> Correct: {harness_stats['correct']}/{total_trials} | Safely Rejected: {harness_stats['rejected']}/{total_trials} | Silent Failures: {harness_stats['silent_fail']}/{total_trials} | False Rejections: {harness_stats['false_rejections']}/{total_trials}")
+    print(f"  OVERHEAD      -> Avg Raw Latency: {avg_raw_ms:.0f} ms | Avg Harness Latency: {avg_harness_ms:.0f} ms | Extra LLM Calls: {extra_llm_calls} (across {total_trials} trials)")
+    print("=" * 112 + "\n")
 
 
 if __name__ == "__main__":
-    run_live_ab_eval("benchmarks/elimentary/live_cases.json")
+    run_live_ab_eval("benchmarks/elimentary/live_cases.json", runs_per_case=3)
