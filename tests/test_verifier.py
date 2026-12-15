@@ -6,7 +6,7 @@ def _dummy_citation():
 
 def test_reconciliation_catches_llm_math_error():
     verifier = FinancialVerifier()
-    # LLM ne 100 + 250 = 400 (galat total) report kar diya
+    
     report = FinancialReportExtraction(
         entity_name="Acme Corp",
         metrics=[

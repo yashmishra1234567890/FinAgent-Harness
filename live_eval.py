@@ -2,7 +2,9 @@ import os
 import json
 import time
 from pathlib import Path
+from typing import List
 from dotenv import load_dotenv
+from pydantic import BaseModel
 from google import genai
 from google.genai import types, errors
 from harness.schemas import FinancialReportExtraction
@@ -12,6 +14,26 @@ from harness.grounding import CitationGrounder
 load_dotenv()
 client = genai.Client(api_key=os.getenv("GEMINI_API_KEY"))
 MODEL = "gemini-3.5-flash-lite"
+
+
+# Gemini API response_schema does not support Pydantic's extra="forbid" (additionalProperties: false).
+# Use a lightweight transport schema for the API call, then validate strictly with FinancialReportExtraction.
+class _GeminiCitation(BaseModel):
+    page_number: int
+    exact_quote: str
+
+
+class _GeminiMetric(BaseModel):
+    name: str
+    value: float
+    currency: str = "USD"
+    citation: _GeminiCitation
+
+
+class _GeminiReportSchema(BaseModel):
+    entity_name: str
+    metrics: List[_GeminiMetric]
+    reported_total: float
 
 
 def build_prompt(case: dict, feedback: str = "") -> str:
@@ -37,7 +59,7 @@ def call_gemini(prompt: str, api_retries: int = 7) -> tuple[FinancialReportExtra
                 contents=prompt,
                 config=types.GenerateContentConfig(
                     response_mime_type="application/json",
-                    response_schema=FinancialReportExtraction,
+                    response_schema=_GeminiReportSchema,
                     temperature=0.0,
                 ),
             )
